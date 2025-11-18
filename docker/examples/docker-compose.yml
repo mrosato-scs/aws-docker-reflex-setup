@@ -1,0 +1,104 @@
+version: '3.8'
+
+services:
+  # Reflex application server
+  reflex-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.reflex
+    container_name: reflex-main
+    ports:
+      - "8000:8000"
+    environment:
+      - REFLEX_ENV=production
+      - DATABASE_URL=${DATABASE_URL:-sqlite:///./reflex.db}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
+    volumes:
+      # Mount application code for development (comment out for production)
+      - .:/app
+      # Persist uploaded files
+      - reflex-uploads:/app/uploaded_files
+      # Persist database (if using SQLite)
+      - reflex-data:/app/data
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+    networks:
+      - reflex-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Redis for session management and caching
+  redis:
+    image: redis:7-alpine
+    container_name: reflex-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    networks:
+      - reflex-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # PostgreSQL database (optional, use if not using SQLite)
+  postgres:
+    image: postgres:15-alpine
+    container_name: reflex-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-reflex}
+      - POSTGRES_USER=${POSTGRES_USER:-reflex}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-reflex123}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    networks:
+      - reflex-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reflex"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Nginx reverse proxy (for production)
+  nginx:
+    image: nginx:alpine
+    container_name: reflex-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+      - reflex-uploads:/usr/share/nginx/html/uploaded_files:ro
+    depends_on:
+      - reflex-app
+    restart: unless-stopped
+    networks:
+      - reflex-network
+
+volumes:
+  reflex-data:
+    driver: local
+  reflex-uploads:
+    driver: local
+  redis-data:
+    driver: local
+  postgres-data:
+    driver: local
+
+networks:
+  reflex-network:
+    driver: bridge

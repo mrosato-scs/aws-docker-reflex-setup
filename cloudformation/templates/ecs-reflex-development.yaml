@@ -1,0 +1,588 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Reflex Development Environment - Cost-Optimized for Testing'
+
+Parameters:
+  ReflexImage:
+    Description: Docker image for Reflex application
+    Type: String
+
+  DeveloperName:
+    Description: Name of developer (for tagging resources)
+    Type: String
+    Default: dev
+
+  UseNATGateway:
+    Description: Use NAT Gateway (costs $32/month) or public subnets only
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+
+  UseRDS:
+    Description: Use RDS PostgreSQL or container-based database
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+
+  UseElastiCache:
+    Description: Use ElastiCache Redis or container-based Redis
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+
+  DesiredCount:
+    Description: Number of tasks (use 1 for dev to save costs)
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 2
+
+Conditions:
+  CreateNATGateway: !Equals [!Ref UseNATGateway, 'true']
+  CreateRDS: !Equals [!Ref UseRDS, 'true']
+  CreateElastiCache: !Equals [!Ref UseElastiCache, 'true']
+
+Resources:
+  # Simplified VPC (single public subnet for cost savings)
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.1.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-VPC
+        - Key: Environment
+          Value: Development
+        - Key: Developer
+          Value: !Ref DeveloperName
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-IGW
+
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # Public Subnets (for cost savings, run everything in public)
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-PublicSubnet1
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-PublicSubnet2
+
+  # Private Subnets (only if using RDS/ElastiCache)
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Condition: CreateNATGateway
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.3.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-PrivateSubnet1
+
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Condition: CreateNATGateway
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.4.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-PrivateSubnet2
+
+  # NAT Gateway (optional - costs money)
+  NATGatewayEIP:
+    Type: AWS::EC2::EIP
+    Condition: CreateNATGateway
+    DependsOn: AttachGateway
+    Properties:
+      Domain: vpc
+
+  NATGateway:
+    Type: AWS::EC2::NatGateway
+    Condition: CreateNATGateway
+    Properties:
+      AllocationId: !GetAtt NATGatewayEIP.AllocationId
+      SubnetId: !Ref PublicSubnet1
+
+  # Route Tables
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-PublicRT
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Condition: CreateNATGateway
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-PrivateRT
+
+  PrivateRoute:
+    Type: AWS::EC2::Route
+    Condition: CreateNATGateway
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NATGateway
+
+  PublicSubnetRouteTableAssociation1:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnetRouteTableAssociation2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      RouteTableId: !Ref PublicRouteTable
+
+  PrivateSubnetRouteTableAssociation1:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: CreateNATGateway
+    Properties:
+      SubnetId: !Ref PrivateSubnet1
+      RouteTableId: !Ref PrivateRouteTable
+
+  PrivateSubnetRouteTableAssociation2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: CreateNATGateway
+    Properties:
+      SubnetId: !Ref PrivateSubnet2
+      RouteTableId: !Ref PrivateRouteTable
+
+  # Security Groups (More permissive for dev)
+  LoadBalancerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for dev ALB
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: HTTP access
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-ALB-SG
+
+  ReflexTaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for dev ECS tasks
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          SourceSecurityGroupId: !Ref LoadBalancerSecurityGroup
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-Task-SG
+
+  RedisSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: CreateElastiCache
+    Properties:
+      GroupDescription: Security group for dev Redis
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          SourceSecurityGroupId: !Ref ReflexTaskSecurityGroup
+
+  DBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: CreateRDS
+    Properties:
+      GroupDescription: Security group for dev RDS
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref ReflexTaskSecurityGroup
+
+  # Optional ElastiCache (costs ~$15/month)
+  RedisSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    Condition: CreateElastiCache
+    Properties:
+      Description: Subnet group for dev Redis
+      SubnetIds: !If
+        - CreateNATGateway
+        - - !Ref PrivateSubnet1
+          - !Ref PrivateSubnet2
+        - - !Ref PublicSubnet1
+          - !Ref PublicSubnet2
+
+  RedisCluster:
+    Type: AWS::ElastiCache::CacheCluster
+    Condition: CreateElastiCache
+    Properties:
+      CacheNodeType: cache.t3.micro
+      Engine: redis
+      NumCacheNodes: 1
+      Port: 6379
+      VpcSecurityGroupIds:
+        - !Ref RedisSecurityGroup
+      CacheSubnetGroupName: !Ref RedisSubnetGroup
+      Tags:
+        - Key: Environment
+          Value: Development
+
+  # Optional RDS (costs ~$15/month)
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Condition: CreateRDS
+    Properties:
+      DBSubnetGroupDescription: Subnet group for dev RDS
+      SubnetIds: !If
+        - CreateNATGateway
+        - - !Ref PrivateSubnet1
+          - !Ref PrivateSubnet2
+        - - !Ref PublicSubnet1
+          - !Ref PublicSubnet2
+
+  PostgresDB:
+    Type: AWS::RDS::DBInstance
+    Condition: CreateRDS
+    DeletionPolicy: Delete  # Auto-delete on stack deletion (dev only!)
+    Properties:
+      DBInstanceIdentifier: !Sub ${AWS::StackName}-postgres
+      Engine: postgres
+      EngineVersion: '15.4'
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: 20
+      StorageType: gp3
+      MasterUsername: reflexadmin
+      MasterUserPassword: DevPassword123!  # Simple password for dev
+      DBName: reflexdb
+      VPCSecurityGroups:
+        - !Ref DBSecurityGroup
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      BackupRetentionPeriod: 0  # No backups for dev
+      PubliclyAccessible: !If [CreateNATGateway, false, true]  # Public if no NAT
+      Tags:
+        - Key: Environment
+          Value: Development
+
+  # Application Load Balancer (HTTP only for dev)
+  ApplicationLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub ${AWS::StackName}-ALB
+      Type: application
+      Scheme: internet-facing
+      Subnets:
+        - !Ref PublicSubnet1
+        - !Ref PublicSubnet2
+      SecurityGroups:
+        - !Ref LoadBalancerSecurityGroup
+      Tags:
+        - Key: Environment
+          Value: Development
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub ${AWS::StackName}-TG
+      Port: 8000
+      Protocol: HTTP
+      VpcId: !Ref VPC
+      TargetType: ip
+      HealthCheckEnabled: true
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 60  # Longer interval for dev
+      HealthCheckTimeoutSeconds: 10
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 5
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: '10'  # Faster for dev
+
+  LoadBalancerListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ApplicationLoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  # ECS Cluster
+  ECSCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub ${AWS::StackName}-Cluster
+      ClusterSettings:
+        - Name: containerInsights
+          Value: disabled  # Disabled for cost savings
+      Tags:
+        - Key: Environment
+          Value: Development
+        - Key: Developer
+          Value: !Ref DeveloperName
+
+  # IAM Roles
+  ECSTaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+
+  ECSTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+
+  # CloudWatch Log Group (shorter retention for dev)
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /ecs/${AWS::StackName}
+      RetentionInDays: 3  # Only 3 days for dev
+
+  # ECS Task Definition (includes Redis and Postgres containers if not using managed services)
+  ReflexTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub ${AWS::StackName}-reflex-task
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: '256'  # Smaller for dev
+      Memory: '512'  # Smaller for dev
+      ExecutionRoleArn: !GetAtt ECSTaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt ECSTaskRole.Arn
+      ContainerDefinitions:
+        - Name: reflex-app
+          Image: !Ref ReflexImage
+          Essential: true
+          PortMappings:
+            - ContainerPort: 8000
+              Protocol: tcp
+          Environment:
+            - Name: REFLEX_ENV
+              Value: development
+            - Name: DEBUG
+              Value: 'true'
+            - Name: REDIS_URL
+              Value: !If
+                - CreateElastiCache
+                - !Sub redis://${RedisCluster.RedisEndpoint.Address}:6379/0
+                - redis://localhost:6379/0
+            - Name: DATABASE_URL
+              Value: !If
+                - CreateRDS
+                - !Sub postgresql://reflexadmin:DevPassword123!@${PostgresDB.Endpoint.Address}:5432/reflexdb
+                - postgresql://reflex:reflex@localhost:5432/reflexdb
+            - Name: PORT
+              Value: '8000'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: reflex
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - curl -f http://localhost:8000/health || exit 1
+            Interval: 60
+            Timeout: 10
+            Retries: 3
+            StartPeriod: 120
+
+        # PostgreSQL Container (only if not using RDS)
+        - !If
+          - CreateRDS
+          - !Ref AWS::NoValue
+          - Name: postgres
+            Image: postgres:15-alpine
+            Essential: false
+            PortMappings:
+              - ContainerPort: 5432
+            Environment:
+              - Name: POSTGRES_DB
+                Value: reflexdb
+              - Name: POSTGRES_USER
+                Value: reflex
+              - Name: POSTGRES_PASSWORD
+                Value: reflex
+            LogConfiguration:
+              LogDriver: awslogs
+              Options:
+                awslogs-group: !Ref LogGroup
+                awslogs-region: !Ref AWS::Region
+                awslogs-stream-prefix: postgres
+
+        # Redis Container (only if not using ElastiCache)
+        - !If
+          - CreateElastiCache
+          - !Ref AWS::NoValue
+          - Name: redis
+            Image: redis:7-alpine
+            Essential: false
+            PortMappings:
+              - ContainerPort: 6379
+            LogConfiguration:
+              LogDriver: awslogs
+              Options:
+                awslogs-group: !Ref LogGroup
+                awslogs-region: !Ref AWS::Region
+                awslogs-stream-prefix: redis
+
+  # ECS Service
+  ReflexService:
+    Type: AWS::ECS::Service
+    DependsOn: LoadBalancerListener
+    Properties:
+      ServiceName: !Sub ${AWS::StackName}-reflex-service
+      Cluster: !Ref ECSCluster
+      TaskDefinition: !Ref ReflexTaskDefinition
+      DesiredCount: !Ref DesiredCount
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets:
+            - !Ref PublicSubnet1
+            - !Ref PublicSubnet2
+          SecurityGroups:
+            - !Ref ReflexTaskSecurityGroup
+      LoadBalancers:
+        - ContainerName: reflex-app
+          ContainerPort: 8000
+          TargetGroupArn: !Ref TargetGroup
+      HealthCheckGracePeriodSeconds: 180
+      DeploymentConfiguration:
+        MaximumPercent: 200
+        MinimumHealthyPercent: 0  # Allow complete replacement for dev
+      Tags:
+        - Key: Environment
+          Value: Development
+        - Key: Developer
+          Value: !Ref DeveloperName
+        - Key: CostCenter
+          Value: Development
+
+Outputs:
+  LoadBalancerURL:
+    Description: Development environment URL
+    Value: !Sub http://${ApplicationLoadBalancer.DNSName}
+    Export:
+      Name: !Sub ${AWS::StackName}-URL
+
+  ClusterName:
+    Value: !Ref ECSCluster
+    Export:
+      Name: !Sub ${AWS::StackName}-ClusterName
+
+  ServiceName:
+    Value: !GetAtt ReflexService.Name
+    Export:
+      Name: !Sub ${AWS::StackName}-ServiceName
+
+  CostEstimate:
+    Description: Estimated monthly cost
+    Value: !Sub
+      - |
+        Fargate (${DesiredCount} task): ~$${FargateCost}
+        ${RDSLine}
+        ${ElastiCacheLine}
+        ALB: ~$16
+        ${NATLine}
+        TOTAL: ~$${TotalCost}/month
+      - FargateCost: !If [!Equals [!Ref DesiredCount, 1], '15', '30']
+        RDSLine: !If [CreateRDS, 'RDS: ~$15', 'PostgreSQL: $0 (container)']
+        ElastiCacheLine: !If [CreateElastiCache, 'ElastiCache: ~$15', 'Redis: $0 (container)']
+        NATLine: !If [CreateNATGateway, 'NAT Gateway: ~$32', 'NAT Gateway: $0']
+        TotalCost: !If
+          - CreateNATGateway
+          - !If [CreateRDS, !If [CreateElastiCache, '93', '78'], !If [CreateElastiCache, '78', '63']]
+          - !If [CreateRDS, !If [CreateElastiCache, '61', '46'], !If [CreateElastiCache, '46', '31']]
+
+  DatabaseEndpoint:
+    Condition: CreateRDS
+    Description: PostgreSQL database endpoint
+    Value: !GetAtt PostgresDB.Endpoint.Address
+
+  RedisEndpoint:
+    Condition: CreateElastiCache
+    Description: Redis endpoint
+    Value: !GetAtt RedisCluster.RedisEndpoint.Address
+
+  DeveloperNotes:
+    Description: Important development notes
+    Value: |
+      - This is a DEVELOPMENT environment - not for production use
+      - No HTTPS configured (use HTTP only)
+      - Minimal security hardening
+      - Shorter log retention (3 days)
+      - No backups configured
+      - Container Insights disabled
+      - To save costs, consider using container-based DB/Redis instead of managed services

@@ -1,0 +1,44 @@
+# Reflex Production Requirements
+# Generated for AWS ECS Deployment
+
+# Core Framework
+reflex>=0.4.0
+
+# Database & ORM
+sqlalchemy>=2.0.0
+alembic>=1.12.0
+psycopg2-binary>=2.9.0
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# Caching & Sessions
+redis>=5.0.0
+hiredis>=2.2.0
+
+# Environment & Configuration
+python-dotenv>=1.0.0
+
+# Date & Time Utilities
+python-dateutil>=2.8.0
+
+# AWS SDK (for S3, Secrets Manager, etc.)
+boto3>=1.34.0
+botocore>=1.34.0
+
+# HTTP & API
+requests>=2.31.0
+httpx>=0.25.0
+
+# Utilities
+click>=8.1.0
+typing-extensions>=4.8.0
+
+# Production Server (if needed)
+gunicorn>=21.2.0
+uvicorn>=0.24.0
+
+# Monitoring & Logging
+python-json-logger>=2.0.0
+
+# Security
+cryptography>=41.0.0

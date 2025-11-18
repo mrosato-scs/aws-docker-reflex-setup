@@ -1,0 +1,75 @@
+# Multi-stage Dockerfile for Reflex Application
+# Optimized for production deployment with multiple apps
+
+# Stage 1: Build frontend assets
+FROM python:3.11-slim as builder
+
+# Set working directory
+WORKDIR /app
+
+# Install Node.js (required for Reflex frontend compilation)
+RUN apt-get update && apt-get install -y \
+    curl \
+    && curl -fsSL https://deb.nodesource.com/setup_18.x | bash - \
+    && apt-get install -y nodejs \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements first (for better layer caching)
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY . .
+
+# Initialize and build Reflex app (compiles frontend)
+# This creates the .web directory with compiled assets
+RUN reflex init
+RUN reflex export --frontend-only --no-zip
+
+# Stage 2: Production runtime
+FROM python:3.11-slim
+
+# Set environment variables
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    REFLEX_ENV=production \
+    PORT=8000
+
+# Install runtime dependencies
+RUN apt-get update && apt-get install -y \
+    curl \
+    && curl -fsSL https://deb.nodesource.com/setup_18.x | bash - \
+    && apt-get install -y nodejs \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create non-root user for security
+RUN useradd -m -u 1000 reflex && \
+    mkdir -p /app && \
+    chown -R reflex:reflex /app
+
+WORKDIR /app
+
+# Copy requirements and install
+COPY --chown=reflex:reflex requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY --chown=reflex:reflex . .
+
+# Copy compiled frontend from builder stage
+COPY --from=builder --chown=reflex:reflex /app/.web /app/.web
+
+# Switch to non-root user
+USER reflex
+
+# Expose port
+EXPOSE 8000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD curl -f http://localhost:8000/ || exit 1
+
+# Start Reflex in production mode
+CMD ["reflex", "run", "--env", "prod", "--backend-only"]

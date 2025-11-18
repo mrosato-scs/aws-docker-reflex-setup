@@ -1,0 +1,154 @@
+AWS_Docker_Setup/
+│
+├── 📋 README.md                          # Main project overview - START HERE
+├── 📋 DIRECTORY_STRUCTURE.md             # Complete file reference and usage guide
+├── 📋 requirements.txt                   # Python dependencies for Reflex apps
+│
+├── 📁 cloudformation/                    # AWS Infrastructure Templates
+│   └── templates/
+│       ├── ecs-reflex-staging.yaml       # Staging environment (~$113/month)
+│       ├── ecs-reflex-bluegreen.yaml     # Production with Blue/Green (~$108/month)
+│       ├── ecs-reflex-development.yaml   # Cost-optimized dev (~$31/month)
+│       ├── ecs-reflex-cloudformation.yaml # Basic production (~$60-80/month)
+│       ├── ecs-reflex-multi-domain.yaml  # Multi-app with subdomains (~$120/month)
+│       ├── ecs-cloudformation.yaml       # Basic ECS template
+│       └── ecs-ec2-cloudformation.yaml   # EC2-based (vs Fargate)
+│
+├── 📁 docs/                              # All Documentation
+│   ├── README.md                         # Documentation index
+│   ├── setup/
+│   │   └── QUICK_START.md                # ⭐ 5-minute quick start - READ THIS FIRST
+│   └── guides/
+│       ├── MASTER_DEPLOYMENT_GUIDE.md    # Complete reference for all environments
+│       ├── DEPLOY_CLAIM_FORMS_GUIDE.md   # Step-by-step: Deploy existing Reflex app
+│       ├── COMPLETE_SETUP_GUIDE.md       # Production setup from scratch
+│       ├── REFLEX_DEPLOYMENT_GUIDE.md    # Reflex-specific deployment details
+│       ├── ENVIRONMENTS_GUIDE.md         # Multi-environment strategy
+│       ├── EC2_vs_FARGATE_GUIDE.md       # Choose deployment type
+│       └── CHANGES.md                    # Recent updates and changes
+│
+├── 📁 scripts/                           # Deployment Automation
+│   ├── deploy-staging.sh                 # ⭐ Deploy to staging (Bash)
+│   ├── deploy-staging.ps1                # ⭐ Deploy to staging (PowerShell)
+│   ├── deploy.sh                         # Deploy to production (Bash)
+│   ├── bluegreen-deploy.sh               # Blue/Green deployment
+│   ├── setup-ssl.sh                      # Request/configure SSL certificates
+│   └── local-dev.sh                      # Start local development
+│
+├── 📁 docker/                            # Docker Configurations
+│   └── examples/
+│       ├── Dockerfile.reflex             # Multi-stage production Dockerfile
+│       ├── docker-compose.yml            # Full local dev stack
+│       ├── nginx.conf                    # Basic reverse proxy config
+│       └── nginx-reverse-proxy.conf      # Advanced reverse proxy
+│
+├── 📁 config/                            # Configuration Files
+│   └── examples/
+│       ├── .env.example                  # Production environment template
+│       └── .env.staging.example          # Staging environment template
+│
+├── 📁 example_app_structure/             # Sample Reflex Application
+│   ├── apps/                             # Individual application modules
+│   │   ├── dashboard/
+│   │   │   ├── __init__.py
+│   │   │   └── dashboard.py
+│   │   ├── analytics/
+│   │   │   ├── __init__.py
+│   │   │   └── analytics.py
+│   │   └── settings/
+│   │       ├── __init__.py
+│   │       └── settings.py
+│   ├── shared/                           # Shared code across apps
+│   │   ├── __init__.py
+│   │   ├── components/                   # Reusable UI components
+│   │   │   ├── navbar.py
+│   │   │   ├── sidebar.py
+│   │   │   └── layout.py
+│   │   └── state/                        # Shared Reflex state
+│   │       ├── auth_state.py             # Redis-backed authentication
+│   │       └── config.py
+│   └── main.py                           # Main entry point - routes all apps
+│
+└── 📁 .github/                           # CI/CD Workflows
+    └── workflows/
+        ├── deploy.yml                    # Standard deployment workflow
+        └── bluegreen-deploy.yml          # Blue/Green deployment workflow
+
+
+═══════════════════════════════════════════════════════════════════
+QUICK NAVIGATION
+═══════════════════════════════════════════════════════════════════
+
+🎯 GETTING STARTED
+  1. Read:   docs/setup/QUICK_START.md
+  2. Deploy: ./scripts/deploy-staging.sh deploy
+  3. Test:   curl https://staging.yourdomain.com/health
+
+📚 CHOOSE YOUR GUIDE
+  New user?                    → docs/setup/QUICK_START.md
+  Existing Reflex app?         → docs/guides/DEPLOY_CLAIM_FORMS_GUIDE.md
+  Production from scratch?     → docs/guides/COMPLETE_SETUP_GUIDE.md
+  Need complete reference?     → docs/guides/MASTER_DEPLOYMENT_GUIDE.md
+  Planning environments?       → docs/guides/ENVIRONMENTS_GUIDE.md
+  EC2 vs Fargate decision?     → docs/guides/EC2_vs_FARGATE_GUIDE.md
+
+🏗️ DEPLOYMENT TEMPLATES
+  Development ($31/month):     cloudformation/templates/ecs-reflex-development.yaml
+  Staging ($113/month):        cloudformation/templates/ecs-reflex-staging.yaml
+  Production ($108/month):     cloudformation/templates/ecs-reflex-bluegreen.yaml
+  Multi-domain ($120/month):   cloudformation/templates/ecs-reflex-multi-domain.yaml
+
+🚀 QUICK COMMANDS
+  Deploy staging:    ./scripts/deploy-staging.sh deploy
+  Deploy production: ./scripts/deploy.sh
+  Blue/Green deploy: ./scripts/bluegreen-deploy.sh deploy <image-uri>
+  Local development: docker-compose -f docker/examples/docker-compose.yml up
+  View logs:         aws logs tail /ecs/<stack-name> --follow
+  Delete staging:    ./scripts/deploy-staging.sh delete
+
+📖 DOCUMENTATION FILES
+  Main README:           README.md
+  Directory structure:   DIRECTORY_STRUCTURE.md
+  File tree:            TREE.txt (this file)
+  Change log:           docs/guides/CHANGES.md
+
+💰 COST ESTIMATES
+  Development:   ~$31/month   (1 task, container DB/Redis, HTTP)
+  Staging:       ~$113/month  (2 tasks, RDS, ElastiCache, HTTPS, NAT)
+  Production:    ~$108/month  (2-10 tasks, RDS, ElastiCache, HTTPS)
+
+🛠️ FILE PURPOSES
+  CloudFormation:  Define AWS infrastructure (VPC, ECS, RDS, etc.)
+  Scripts:         Automate deployment and configuration
+  Docker:          Container definitions and local development
+  Config:          Environment variable templates
+  Docs:            Complete guides for all scenarios
+  Example:         Sample Reflex multi-app structure
+  Workflows:       Automated CI/CD pipelines
+
+═══════════════════════════════════════════════════════════════════
+FILE COUNTS
+═══════════════════════════════════════════════════════════════════
+
+CloudFormation Templates:  7
+Documentation Files:       8
+Deployment Scripts:        6
+Docker Files:              4
+Config Examples:           2
+Example App Files:         ~15
+CI/CD Workflows:           2
+
+Total Project Files:       ~44 files
+
+═══════════════════════════════════════════════════════════════════
+NEXT STEPS
+═══════════════════════════════════════════════════════════════════
+
+1. Read QUICK_START.md for 5-minute overview
+2. Choose your deployment template from cloudformation/templates/
+3. Run deployment script from scripts/
+4. Monitor deployment in AWS Console
+5. Access your app at https://yourdomain.com
+
+For detailed explanations of each file and folder:
+→ See DIRECTORY_STRUCTURE.md
